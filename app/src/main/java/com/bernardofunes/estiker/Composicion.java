@@ -82,25 +82,99 @@ final class Composicion {
     }
 
     void girar90() {
-        giro = Math.round((giro + 90) / 90f) * 90f % 360;
-        float t = x;
-        x = -y;
-        y = t;
+        float[] c = centro();
+        giro = normal((float) (Math.floor(giro / 90 + 1.001) * 90));
+        llevar(c[0], c[1]);
     }
 
-    /** Gesto: zoom y giro alrededor de (fx, fy), y desplazamiento; en unidades del lienzo. */
+    /** Quita la inclinación sin cambiar el tamaño ni el lugar. Si ya está recto, vuelve a 0 grados. */
+    void enderezar() {
+        float[] c = centro();
+        float recto = Math.round(giro / 90) * 90f;
+        giro = Math.abs(giro - recto) < 0.05f ? 0 : normal(recto);
+        llevar(c[0], c[1]);
+    }
+
+    void centrarHorizontal() {
+        x += L / 2f - centro()[0];
+    }
+
+    void centrarVertical() {
+        y += L / 2f - centro()[1];
+    }
+
+    boolean inclinado() {
+        return Math.abs(giro - Math.round(giro / 90) * 90f) > 0.05f;
+    }
+
+    static float normal(float g) {
+        g %= 360;
+        return g > 180 ? g - 360 : g <= -180 ? g + 360 : g;
+    }
+
+    /** Centro de lo que se ve (la figura, si está recortada), en el lienzo. */
+    float[] centro() {
+        float[] p = {util.centerX(), util.centerY()};
+        matriz().mapPoints(p);
+        return p;
+    }
+
+    private void llevar(float cx, float cy) {
+        float[] c = centro();
+        x += cx - c[0];
+        y += cy - c[1];
+    }
+
+    // ---- Gestos, con imán ----
+
+    private float libreGiro, libreX, libreY, giroPedido;
+    private boolean girando;
+    boolean enCentroH, enCentroV;
+
+    void empezarGesto() {
+        libreGiro = giro;
+        libreX = x;
+        libreY = y;
+        giroPedido = 0;
+        girando = false;
+        enCentroH = enCentroV = false;
+    }
+
+    boolean girando() {
+        return girando;
+    }
+
+    /** Zoom y giro alrededor de (fx, fy), y desplazamiento; en unidades del lienzo. */
     void mover(float dx, float dy, float zoom, float grados, float fx, float fy) {
+        // Al ampliar, los dedos siempre giran un poco: solo cuenta un giro claro.
+        if (!girando) {
+            giroPedido += grados;
+            if (Math.abs(giroPedido) < 12) grados = 0;
+            else {
+                girando = true;
+                grados = giroPedido - Math.signum(giroPedido) * 12;
+            }
+        }
         float base = Math.min(L / (float) ancho, L / (float) alto);
         float nueva = Math.max(base * 0.25f, Math.min(base * 14f, escala * zoom));
         zoom = nueva / escala;
-        float px = x + L / 2f - fx, py = y + L / 2f - fy;
+        float px = libreX + L / 2f - fx, py = libreY + L / 2f - fy;
         double r = Math.toRadians(grados);
         float cx = (float) (px * Math.cos(r) - py * Math.sin(r)) * zoom;
         float cy = (float) (px * Math.sin(r) + py * Math.cos(r)) * zoom;
-        x = limitar(cx + fx - L / 2f + dx);
-        y = limitar(cy + fy - L / 2f + dy);
         escala = nueva;
-        giro = (giro + grados) % 360;
+        libreX = limitar(cx + fx - L / 2f + dx);
+        libreY = limitar(cy + fy - L / 2f + dy);
+        libreGiro = normal(libreGiro + grados);
+        float recto = Math.round(libreGiro / 90) * 90f;
+        giro = girando && Math.abs(libreGiro - recto) < 4 ? normal(recto) : libreGiro;
+        x = libreX;
+        y = libreY;
+        float[] c = centro();
+        enCentroH = Math.abs(c[0] - L / 2f) < 9;
+        enCentroV = Math.abs(c[1] - L / 2f) < 9;
+        if (enCentroH) x += L / 2f - c[0];
+        if (enCentroV) y += L / 2f - c[1];
     }
 
     private float limitar(float v) {

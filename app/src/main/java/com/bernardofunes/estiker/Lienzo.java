@@ -31,6 +31,15 @@ final class Lienzo extends FrameLayout {
     private FrameLayout ventana;
     private final View capa;
     private final Paint cuadricula = new Paint();
+    private final Paint guia = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private boolean guiaH, guiaV, grados;
+    private boolean iman, imanGiro;
+    private final Runnable sinGuias = () -> {
+        guiaH = guiaV = grados = false;
+        refrescar();
+    };
+    /** Se llama al terminar cada gesto, para que el panel muestre el estado. */
+    Runnable alSoltar = () -> { };
     private int nDedos;
     private float ux, uy, ud, ua;
 
@@ -41,7 +50,7 @@ final class Lienzo extends FrameLayout {
         Bitmap b = Bitmap.createBitmap(q * 2, q * 2, Bitmap.Config.ARGB_8888);
         for (int y = 0; y < q * 2; y++)
             for (int x = 0; x < q * 2; x++)
-                b.setPixel(x, y, (x < q) == (y < q) ? 0xFF4A4A4A : 0xFF3C3C3C);
+                b.setPixel(x, y, (x < q) == (y < q) ? 0xFF303444 : 0xFF262939);
         cuadricula.setShader(new BitmapShader(b, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
         capa = new View(c) {
             @Override
@@ -51,10 +60,40 @@ final class Lienzo extends FrameLayout {
                 cv.scale(e, e);
                 if (video == null && imagen != null) comp.dibujar(cv, imagen);
                 else comp.dibujarTexto(cv);
+                dibujarGuias(cv);
             }
         };
         addView(capa, new LayoutParams(Ui.M, Ui.M));
         setContentDescription("Vista del sticker. Arrastre para mover y use dos dedos para acercar o girar.");
+    }
+
+    private void dibujarGuias(Canvas c) {
+        float l = Composicion.L, m = l / 2;
+        guia.setStyle(Paint.Style.STROKE);
+        guia.setStrokeWidth(3);
+        guia.setColor(Ui.AZUL);
+        if (guiaH) c.drawLine(m, 0, m, l, guia);
+        if (guiaV) c.drawLine(0, m, l, m, guia);
+        if (!grados) return;
+        String t = Math.round(comp.giro) + "°";
+        guia.setStyle(Paint.Style.FILL);
+        guia.setColor(comp.inclinado() ? 0xE60F1118 : Ui.AZUL);
+        c.drawRoundRect(m - 52, 20, m + 52, 72, 26, 26, guia);
+        guia.setColor(Ui.BLANCO);
+        guia.setTextAlign(Paint.Align.CENTER);
+        guia.setTypeface(Ui.medio(getContext()));
+        guia.setTextSize(30);
+        c.drawText(t, m + 4, 57, guia);
+    }
+
+    /** Muestra un momento las guías, al usar un botón. */
+    void destello(boolean h, boolean v, boolean g) {
+        removeCallbacks(sinGuias);
+        guiaH = h;
+        guiaV = v;
+        grados = g;
+        refrescar();
+        postDelayed(sinGuias, 900);
     }
 
     @Override
@@ -149,6 +188,11 @@ final class Lienzo extends FrameLayout {
         }
         float x = n == 2 ? (xs[0] + xs[1]) / 2 : xs[0], y = n == 2 ? (ys[0] + ys[1]) / 2 : ys[0];
         float d = n == 2 ? (float) Math.hypot(xs[1] - xs[0], ys[1] - ys[0]) : 0;
+        if (accion == MotionEvent.ACTION_DOWN) {
+            removeCallbacks(sinGuias);
+            comp.empezarGesto();
+            iman = imanGiro = true;  // no vibrar por donde ya estaba
+        }
         float a = n == 2 ? (float) Math.toDegrees(Math.atan2(ys[1] - ys[0], xs[1] - xs[0])) : 0;
         if (accion == MotionEvent.ACTION_MOVE && n == nDedos) {
             float k = Composicion.L / (float) getWidth();
@@ -160,6 +204,13 @@ final class Lienzo extends FrameLayout {
                 if (giro < -180) giro += 360;
             }
             comp.mover((x - ux) * k, (y - uy) * k, zoom, giro, ux * k, uy * k);
+            guiaH = comp.enCentroH;
+            guiaV = comp.enCentroV;
+            grados = comp.girando();
+            boolean im = guiaH || guiaV, ig = grados && !comp.inclinado();
+            if (im && !iman || ig && !imanGiro) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            iman = im;
+            imanGiro = ig || !grados;
             refrescar();
         }
         nDedos = accion == MotionEvent.ACTION_UP ? 0 : n;
@@ -167,6 +218,11 @@ final class Lienzo extends FrameLayout {
         uy = y;
         ud = d;
         ua = a;
+        if (accion == MotionEvent.ACTION_UP || accion == MotionEvent.ACTION_CANCEL) {
+            nDedos = 0;
+            postDelayed(sinGuias, 350);
+            alSoltar.run();
+        }
         if (accion == MotionEvent.ACTION_UP) performClick();
         return true;
     }

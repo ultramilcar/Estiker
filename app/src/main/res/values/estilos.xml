@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app">Estiker</string>
-    <color name="panel">#262626</color>
+    <color name="panel">#0F1118</color>
+    <color name="icono_fondo">#262626</color>
     <style name="Tema" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/panel</item>
         <item name="android:colorBackground">@color/panel</item>
-        <item name="android:colorPrimary">#014948</item>
-        <item name="android:colorPrimaryDark">#262626</item>
+        <item name="android:colorPrimary">#4169F7</item>
+        <item name="android:colorPrimaryDark">#0F1118</item>
         <item name="android:colorAccent">#FFFFFF</item>
-        <item name="android:fontFamily">@font/jost_regular</item>
+        <item name="android:fontFamily">@font/manrope_regular</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
@@ -20,7 +21,7 @@
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:backgroundDimAmount">0.6</item>
         <item name="android:colorAccent">#FFFFFF</item>
-        <item name="android:fontFamily">@font/jost_regular</item>
+        <item name="android:fontFamily">@font/manrope_regular</item>
         <item name="android:windowAnimationStyle">@style/AnimHoja</item>
     </style>
     <style name="AnimHoja">

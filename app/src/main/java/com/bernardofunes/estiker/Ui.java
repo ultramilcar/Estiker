@@ -7,7 +7,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -23,12 +22,11 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Piezas de la interfaz: panel oscuro, verdes oficiales y letra Jost. */
+/** Piezas de la interfaz: diseño plano, fondo azul noche, un solo azul de acento y letra Manrope. */
 final class Ui {
-    static final int PANEL = 0xFF262626;
-    static final int PANEL_ALTO = 0xFF303030;
-    static final int VERDE = 0xFF014948, VERDE_MEDIO = 0xFF003535, VERDE_HONDO = 0xFF002223;
-    static final int BLANCO = 0xFFFFFFFF, TENUE = 0xFFB9BDBC, LINEA = 0x33FFFFFF;
+    static final int FONDO = 0xFF0F1118, TARJETA = 0xFF1A1C28, PIEZA = 0xFF262939;
+    static final int AZUL = 0xFF4169F7;
+    static final int BLANCO = 0xFFFFFFFF, TENUE = 0xFFA1A5B4;
     static final int M = ViewGroup.LayoutParams.MATCH_PARENT, W = ViewGroup.LayoutParams.WRAP_CONTENT;
 
     static int dp(Context c, float v) {
@@ -51,20 +49,20 @@ final class Ui {
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
-        t.setTypeface(c.getResources().getFont(R.font.jost_regular));
+        t.setTypeface(c.getResources().getFont(R.font.manrope_regular));
         t.setIncludeFontPadding(false);
-        t.setLineSpacing(0, 1.12f);
+        t.setLineSpacing(0, 1.08f);
         return t;
     }
 
     static TextView negrita(Context c, String s, float sp) {
         TextView t = texto(c, s, sp, BLANCO);
-        t.setTypeface(c.getResources().getFont(R.font.jost_negrita));
+        t.setTypeface(c.getResources().getFont(R.font.manrope_negrita));
         return t;
     }
 
     static Typeface medio(Context c) {
-        return c.getResources().getFont(R.font.jost_medio);
+        return c.getResources().getFont(R.font.manrope_medio);
     }
 
     static ImageView icono(Context c, int res, int color) {
@@ -75,30 +73,66 @@ final class Ui {
         return i;
     }
 
-    /** Botón principal (verde) o secundario (solo borde), con icono opcional. */
+    /** Botón principal (azul) o secundario (neutro), con icono opcional. */
     static LinearLayout boton(Context c, int icono, String s, boolean principal, Runnable r) {
         LinearLayout b = new LinearLayout(c);
         b.setGravity(Gravity.CENTER);
-        b.setMinimumHeight(dp(c, 52));
-        b.setPadding(dp(c, 16), dp(c, 8), dp(c, 16), dp(c, 8));
-        float radio = dp(c, 14);
-        GradientDrawable g = caja(principal ? VERDE : 0x00000000, radio);
-        g.setStroke(dp(c, 1), principal ? 0x40FFFFFF : 0x59FFFFFF);
-        b.setBackground(tocable(g, radio));
+        b.setMinimumHeight(dp(c, 54));
+        b.setPadding(dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 8));
+        float radio = dp(c, 18);
+        b.setBackground(tocable(caja(principal ? AZUL : PIEZA, radio), radio));
         if (icono != 0) {
-            ImageView i = icono(c, icono, BLANCO);
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(c, 22), dp(c, 22));
             p.rightMargin = dp(c, 10);
-            b.addView(i, p);
+            b.addView(icono(c, icono, BLANCO), p);
         }
         TextView t = texto(c, s, 16, BLANCO);
         t.setTypeface(medio(c));
         t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(c, 1), 0, dp(c, 2), 0);  // la última letra no se corta
         b.addView(t, new LinearLayout.LayoutParams(W, W));
         b.setContentDescription(s);
         b.setFocusable(true);
         b.setOnClickListener(v -> r.run());
         return b;
+    }
+
+    /** Pastilla azul pequeña, para la acción de la cabecera. */
+    static LinearLayout pastilla(Context c, int icono, String s, Runnable r) {
+        LinearLayout b = boton(c, icono, s, true, r);
+        b.setMinimumHeight(dp(c, 42));
+        b.setPadding(dp(c, icono == 0 ? 18 : 12), dp(c, 4), dp(c, 18), dp(c, 4));
+        b.setBackground(tocable(caja(AZUL, dp(c, 21)), dp(c, 21)));
+        ((TextView) b.getChildAt(b.getChildCount() - 1)).setTextSize(15);
+        if (icono != 0) ((LinearLayout.LayoutParams) b.getChildAt(0).getLayoutParams()).rightMargin = dp(c, 5);
+        return b;
+    }
+
+    /** Etiqueta de borde fino. */
+    static TextView etiqueta(Context c, String s) {
+        TextView t = texto(c, s, 12.5f, TENUE);
+        t.setPadding(dp(c, 10), dp(c, 5), dp(c, 10), dp(c, 5));
+        GradientDrawable g = caja(0, dp(c, 9));
+        g.setStroke(dp(c, 1), 0xFF353949);
+        t.setBackground(g);
+        return t;
+    }
+
+    /** Icono arriba y nombre abajo: la pieza con que se arman todas las herramientas. */
+    static LinearLayout pieza(Context c, int icono, String s, boolean activa, Runnable r) {
+        LinearLayout l = columna(c);
+        l.setGravity(Gravity.CENTER);
+        l.setPadding(dp(c, 4), dp(c, 11), dp(c, 4), dp(c, 10));
+        l.setBackground(opcion(c, activa, dp(c, 16)));
+        l.addView(icono(c, icono, BLANCO), new LinearLayout.LayoutParams(dp(c, 24), dp(c, 24)));
+        TextView t = texto(c, s, 12.5f, activa ? BLANCO : 0xFFD5D8E2);
+        t.setGravity(Gravity.CENTER);
+        t.setMaxLines(2);
+        l.addView(t, lp(M, W, dp(c, 6)));
+        l.setContentDescription(s.replace('\n', ' '));
+        l.setSelected(activa);
+        l.setOnClickListener(v -> r.run());
+        return l;
     }
 
     static ImageView botonIcono(Context c, int icono, String desc, Runnable r) {
@@ -111,38 +145,21 @@ final class Ui {
         return i;
     }
 
-    /** Opción elegible: verde con borde blanco cuando está activa. */
+    /** Opción elegible: azul cuando está activa. */
     static Drawable opcion(Context c, boolean activa, float radio) {
-        GradientDrawable g = caja(activa ? VERDE : 0xFF333333, radio);
-        g.setStroke(dp(c, activa ? 1.6f : 1), activa ? BLANCO : 0x1FFFFFFF);
-        return tocable(g, radio);
+        return tocable(caja(activa ? AZUL : PIEZA, radio), radio);
     }
 
     static TextView ficha(Context c, String s, boolean activa, Runnable r) {
         TextView t = texto(c, s, 15, BLANCO);
         t.setTypeface(medio(c));
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(c, 44));
+        t.setMinHeight(dp(c, 46));
         t.setPadding(dp(c, 14), dp(c, 6), dp(c, 14), dp(c, 6));
-        t.setBackground(opcion(c, activa, dp(c, 12)));
+        t.setBackground(opcion(c, activa, dp(c, 14)));
         t.setSelected(activa);
         t.setOnClickListener(v -> r.run());
         return t;
-    }
-
-    /** El renglón de la referencia: barrita verde a la izquierda y textos a la derecha. */
-    static LinearLayout conBarra(Context c, View contenido) {
-        LinearLayout f = new LinearLayout(c);
-        View barra = new View(c);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFF02605E, VERDE});
-        g.setCornerRadius(dp(c, 1.5f));
-        barra.setBackground(g);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(c, 5), M);
-        p.rightMargin = dp(c, 14);
-        f.addView(barra, p);
-        f.addView(contenido, new LinearLayout.LayoutParams(0, W, 1));
-        return f;
     }
 
     static LinearLayout columna(Context c) {
@@ -163,14 +180,12 @@ final class Ui {
         e.setHintTextColor(0x80FFFFFF);
         e.setTextColor(BLANCO);
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        e.setTypeface(c.getResources().getFont(R.font.jost_regular));
+        e.setTypeface(c.getResources().getFont(R.font.manrope_regular));
         e.setSingleLine(true);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
-        e.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
-        GradientDrawable g = caja(0xFF1E1E1E, dp(c, 12));
-        g.setStroke(dp(c, 1), 0x33FFFFFF);
-        e.setBackground(g);
+        e.setPadding(dp(c, 16), dp(c, 15), dp(c, 16), dp(c, 15));
+        e.setBackground(caja(FONDO, dp(c, 16)));
         return e;
     }
 
@@ -183,8 +198,8 @@ final class Ui {
         int p = dp(c, 24);
         caja.setPadding(p, p, p, p);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(PANEL_ALTO);
-        float r = dp(c, 26);
+        g.setColor(TARJETA);
+        float r = dp(c, 28);
         g.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         caja.setBackground(g);
         caja.setClickable(true);
@@ -226,17 +241,6 @@ final class Ui {
         if (no != null) l.addView(boton(c, 0, no, false, d::dismiss), lp(M, W, dp(c, 10)));
         d.show();
         return d;
-    }
-
-    static Drawable franja(Context c) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{VERDE, VERDE_MEDIO, VERDE_HONDO});
-        GradientDrawable filo = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0x66000000, 0x00000000});
-        LayerDrawable l = new LayerDrawable(new Drawable[]{g, filo});
-        l.setLayerWidth(1, dp(c, 10));
-        l.setLayerGravity(1, Gravity.LEFT);
-        return l;
     }
 
     static String tiempo(long ms) {

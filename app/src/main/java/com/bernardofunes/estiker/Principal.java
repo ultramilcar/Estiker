@@ -45,11 +45,11 @@ public class Principal extends Activity {
     static final int PIDE_IMAGEN = 1, PIDE_VIDEO = 2, PIDE_AUDIO = 3, PIDE_WHATSAPP = 4, PIDE_INSTALAR = 5;
     static final int PERMISO_MICROFONO = 10;
 
-    /** Una pantalla del panel; la franja de la derecha cambia con ella. */
+    /** Una pantalla; cada una dice qué menú inferior lleva. */
     abstract static class Pantalla {
         abstract View crear();
 
-        abstract void franja(LinearLayout f);
+        abstract Barra barra();
 
         /** true si atendió el gesto de volver. */
         boolean volver() {
@@ -68,7 +68,9 @@ public class Principal extends Activity {
 
     Almacen almacen;
     private FrameLayout marco, contenido;
-    private LinearLayout franja;
+    private FrameLayout pie;
+    private Barra menu;
+    private int margenPie;
     private final Deque<Pantalla> pila = new ArrayDeque<>();
     private final LruCache<String, Bitmap> vistas = new LruCache<String, Bitmap>(24 * 1024 * 1024) {
         @Override
@@ -93,19 +95,18 @@ public class Principal extends Activity {
         almacen = Almacen.de(this);
         Ui.bordeABorde(getWindow());
         marco = new FrameLayout(this);
-        LinearLayout base = new LinearLayout(this);
-        base.setBackgroundColor(Ui.PANEL);
+        marco.setBackgroundColor(Ui.FONDO);
         contenido = new FrameLayout(this);
-        franja = Ui.columna(this);
-        franja.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
-        franja.setBackground(Ui.franja(this));
-        base.addView(contenido, new LinearLayout.LayoutParams(0, Ui.M, 1));
-        base.addView(franja, new LinearLayout.LayoutParams(Ui.dp(this, 78), Ui.M));
-        marco.addView(base, new FrameLayout.LayoutParams(Ui.M, Ui.M));
+        pie = new FrameLayout(this);
+        marco.addView(contenido, new FrameLayout.LayoutParams(Ui.M, Ui.M));
+        marco.addView(pie, new FrameLayout.LayoutParams(Ui.M, Ui.W, Gravity.BOTTOM));
+        menu = new Barra(this, new int[]{R.drawable.ic_paquetes, R.drawable.ic_sticker, R.drawable.ic_ajustes},
+                new String[]{"Paquetes", "Crear", "Ajustes"}, 0, this::irA);
         marco.setOnApplyWindowInsetsListener((v, i) -> {
-            int ar = i.getSystemWindowInsetTop(), ab = i.getSystemWindowInsetBottom();
-            contenido.setPadding(i.getSystemWindowInsetLeft(), ar, 0, ab);
-            franja.setPadding(0, ar, 0, ab);
+            margenPie = i.getSystemWindowInsetBottom();
+            contenido.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(),
+                    i.getSystemWindowInsetRight(), margenPie + Ui.dp(this, Barra.CUERPO));
+            if (pie.getChildCount() > 0) ((Barra) pie.getChildAt(0)).margen(margenPie);
             return i;
         });
         setContentView(marco);
@@ -165,51 +166,46 @@ public class Principal extends Activity {
         contenido.removeAllViews();
         contenido.addView(v, new FrameLayout.LayoutParams(Ui.M, Ui.M));
         v.setAlpha(0);
-        v.setTranslationY(Ui.dp(this, 10));
-        v.animate().alpha(1).translationY(0).setDuration(200).start();
-        dibujarFranja();
-    }
-
-    void dibujarFranja() {
-        franja.removeAllViews();
-        pila.peek().franja(franja);
-    }
-
-    void enFranja(LinearLayout f, int icono, String s, boolean activo, Runnable r) {
-        LinearLayout b = Ui.columna(this);
-        b.setGravity(Gravity.CENTER);
-        ImageView i = Ui.icono(this, icono, Ui.BLANCO);
-        FrameLayout nido = new FrameLayout(this);
-        nido.setBackground(Ui.caja(activo ? 0x33FFFFFF : 0, Ui.dp(this, 15)));
-        nido.addView(i, new FrameLayout.LayoutParams(Ui.dp(this, 25), Ui.dp(this, 25), Gravity.CENTER));
-        if (icono == R.drawable.ic_actualizar && nueva != null) {
-            View punto = new View(this);
-            punto.setBackground(Ui.caja(0xFFFFFFFF, Ui.dp(this, 5)));
-            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Ui.dp(this, 9), Ui.dp(this, 9), Gravity.TOP | Gravity.RIGHT);
-            p.setMargins(0, Ui.dp(this, 3), Ui.dp(this, 9), 0);
-            nido.addView(punto, p);
+        v.animate().alpha(1).setDuration(180).start();
+        Barra b = pila.peek().barra();
+        if (pie.getChildCount() == 0 || pie.getChildAt(0) != b) {
+            pie.removeAllViews();
+            pie.addView(b, new FrameLayout.LayoutParams(Ui.M, Ui.W));
         }
-        b.addView(nido, new LinearLayout.LayoutParams(Ui.dp(this, 52), Ui.dp(this, 36)));
-        TextView t = Ui.texto(this, s, 11.5f, activo ? Ui.BLANCO : 0xD9FFFFFF);
-        if (activo) t.setTypeface(Ui.medio(this));
-        t.setGravity(Gravity.CENTER);
-        b.addView(t, Ui.lp(Ui.M, Ui.W, Ui.dp(this, 4)));
-        b.setPadding(Ui.dp(this, 3), Ui.dp(this, 9), Ui.dp(this, 3), Ui.dp(this, 9));
-        b.setBackground(Ui.tocable(null, Ui.dp(this, 14)));
-        b.setContentDescription(s.replace('\n', ' '));
-        b.setSelected(activo);
-        b.setOnClickListener(v -> {
-            if (espera == null) r.run();
-        });
-        f.addView(b, new LinearLayout.LayoutParams(Ui.M, Ui.W));
+        b.margen(margenPie);
     }
 
-    private void franjaGeneral(LinearLayout f, boolean enPaquetes) {
-        enFranja(f, R.drawable.ic_paquetes, "Paquetes", enPaquetes, this::aInicio);
-        enFranja(f, R.drawable.ic_sticker, "Crear\nsticker", false, () -> crearSticker(null));
-        enFranja(f, R.drawable.ic_nuevo_paquete, "Crear\npaquete", false,
-                () -> crearPaquete(null, p -> abrirPaquete(p)));
-        enFranja(f, R.drawable.ic_actualizar, "Actualizar", false, this::actualizar);
+    private Barra menu(int activa) {
+        menu.activar(activa);
+        menu.avisar(nueva != null ? 2 : -1);
+        return menu;
+    }
+
+    void irA(int i) {
+        if (espera != null) return;
+        while (pila.size() > 1) pila.pop().cerrar();
+        if (i == 1) pila.push(new Crear());
+        if (i == 2) pila.push(new Ajustes());
+        mostrar();
+    }
+
+    /** Cabecera con flecha, título al centro y una acción a la derecha. */
+    LinearLayout cabecera(String titulo, View accion) {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 6));
+        FrameLayout iz = new FrameLayout(this), de = new FrameLayout(this);
+        iz.addView(Ui.botonIcono(this, R.drawable.ic_volver, "Volver", this::onBackPressed),
+                new FrameLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46), Gravity.LEFT | Gravity.CENTER_VERTICAL));
+        if (accion != null) de.addView(accion, new FrameLayout.LayoutParams(Ui.W, Ui.W, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
+        l.addView(iz, new LinearLayout.LayoutParams(Ui.dp(this, 112), Ui.dp(this, 50)));
+        TextView t = Ui.texto(this, titulo, 17, Ui.BLANCO);
+        t.setTypeface(Ui.medio(this));
+        t.setGravity(Gravity.CENTER);
+        t.setMaxLines(1);
+        l.addView(t, new LinearLayout.LayoutParams(0, Ui.W, 1));
+        l.addView(de, new LinearLayout.LayoutParams(Ui.dp(this, 112), Ui.dp(this, 50)));
+        return l;
     }
 
     void abrirPaquete(Paquete p) {
@@ -227,7 +223,7 @@ public class Principal extends Activity {
         listoEspera();
         cancelado = false;
         FrameLayout f = new FrameLayout(this);
-        f.setBackgroundColor(0xFA1C1C1C);
+        f.setBackgroundColor(0xF70F1118);
         f.setClickable(true);
         LinearLayout l = Ui.columna(this);
         l.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -240,8 +236,8 @@ public class Principal extends Activity {
         esperaBarra = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         esperaBarra.setIndeterminate(true);
         esperaBarra.setMax(100);
-        esperaBarra.setProgressTintList(ColorStateList.valueOf(Ui.BLANCO));
-        esperaBarra.setIndeterminateTintList(ColorStateList.valueOf(Ui.BLANCO));
+        esperaBarra.setProgressTintList(ColorStateList.valueOf(Ui.AZUL));
+        esperaBarra.setIndeterminateTintList(ColorStateList.valueOf(Ui.AZUL));
         l.addView(esperaBarra, Ui.lp(Ui.dp(this, 200), Ui.dp(this, 20), Ui.dp(this, 14)));
         if (cancelable) {
             l.addView(Ui.boton(this, 0, "Cancelar", false, () -> {
@@ -302,11 +298,11 @@ public class Principal extends Activity {
                 boolean an = i == 1;
                 cs[i] = tarjeta(an ? R.drawable.ic_video : R.drawable.ic_imagen,
                         an ? "Animados" : "Imágenes", an ? "Videos con sonido" : "Estáticas");
-                cs[i].setBackground(Ui.opcion(this, animado[0] == an, Ui.dp(this, 14)));
+                cs[i].setBackground(Ui.opcion(this, animado[0] == an, Ui.dp(this, 18)));
                 cs[i].setOnClickListener(v -> {
                     animado[0] = an;
-                    cs[0].setBackground(Ui.opcion(this, !an, Ui.dp(this, 14)));
-                    cs[1].setBackground(Ui.opcion(this, an, Ui.dp(this, 14)));
+                    cs[0].setBackground(Ui.opcion(this, !an, Ui.dp(this, 18)));
+                    cs[1].setBackground(Ui.opcion(this, an, Ui.dp(this, 18)));
                 });
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.W, 1);
                 if (i == 1) p.leftMargin = Ui.dp(this, 10);
@@ -354,7 +350,7 @@ public class Principal extends Activity {
         TextView a = Ui.texto(this, titulo, 17, Ui.BLANCO);
         a.setTypeface(Ui.medio(this));
         t.addView(a, Ui.lp(Ui.W, Ui.W, Ui.dp(this, 10)));
-        t.addView(Ui.texto(this, sub, 13, Ui.TENUE), Ui.lp(Ui.W, Ui.W, Ui.dp(this, 2)));
+        t.addView(Ui.texto(this, sub, 13.5f, 0xFFD5D8E2), Ui.lp(Ui.W, Ui.W, Ui.dp(this, 2)));
         t.setContentDescription(titulo + ", " + sub);
         return t;
     }
@@ -372,26 +368,7 @@ public class Principal extends Activity {
             pedir(en.animado);
             return;
         }
-        LinearLayout l = Ui.columna(this);
-        l.addView(Ui.negrita(this, "Crear sticker", 22));
-        l.addView(Ui.texto(this, "¿Con qué lo va a hacer?", 16, Ui.TENUE), Ui.lp(Ui.M, Ui.W, Ui.dp(this, 6)));
-        Dialog d = Ui.hoja(this, l);
-        LinearLayout op = new LinearLayout(this);
-        for (int i = 0; i < 2; i++) {
-            boolean an = i == 1;
-            View c = tarjeta(an ? R.drawable.ic_video : R.drawable.ic_imagen, an ? "Un video" : "Una imagen",
-                    an ? "Animado, con sonido" : "Estático");
-            c.setBackground(Ui.opcion(this, false, Ui.dp(this, 14)));
-            c.setOnClickListener(v -> {
-                d.dismiss();
-                pedir(an);
-            });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.W, 1);
-            if (i == 1) p.leftMargin = Ui.dp(this, 10);
-            op.addView(c, p);
-        }
-        l.addView(op, Ui.lp(Ui.M, Ui.W, Ui.dp(this, 18)));
-        d.show();
+        irA(1);
     }
 
     private void pedir(boolean video) {
@@ -521,7 +498,7 @@ public class Principal extends Activity {
             f.addView(n);
             f.addView(Ui.texto(this, p.stickers.size() + " de 30", 14, Ui.TENUE));
             f.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
-            f.setBackground(Ui.opcion(this, false, Ui.dp(this, 12)));
+            f.setBackground(Ui.opcion(this, false, Ui.dp(this, 16)));
             f.setOnClickListener(v -> {
                 d.dismiss();
                 r.accept(p);
@@ -545,72 +522,208 @@ public class Principal extends Activity {
 
     // ---- Pantalla: paquetes ----
 
+    private ScrollView desplazable(LinearLayout l) {
+        ScrollView s = new ScrollView(this);
+        s.setFillViewport(true);
+        s.setVerticalScrollBarEnabled(false);
+        l.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), Ui.dp(this, 44));
+        s.addView(l);
+        return s;
+    }
+
     final class Inicio extends Pantalla {
         @Override
         View crear() {
             Principal a = Principal.this;
-            ScrollView s = new ScrollView(a);
-            s.setFillViewport(true);
-            s.setVerticalScrollBarEnabled(false);
             LinearLayout l = Ui.columna(a);
-            l.setPadding(Ui.dp(a, 22), Ui.dp(a, 26), Ui.dp(a, 18), Ui.dp(a, 20));
-            ImageView logo = new ImageView(a);
-            logo.setImageResource(R.drawable.logo);
-            logo.setContentDescription("Estiker");
-            l.addView(logo, new LinearLayout.LayoutParams(Ui.dp(a, 150), Ui.dp(a, 60)));
+            ScrollView s = desplazable(l);
             List<Paquete> ps = almacen.todos();
+            LinearLayout cab = new LinearLayout(a);
+            cab.setGravity(Gravity.CENTER_VERTICAL);
+            cab.addView(Ui.negrita(a, "Mis paquetes", 28), new LinearLayout.LayoutParams(0, Ui.W, 1));
+            if (!ps.isEmpty()) cab.addView(Ui.pastilla(a, R.drawable.ic_mas, "Nuevo", this::nuevo));
+            l.addView(cab, new LinearLayout.LayoutParams(Ui.M, Ui.dp(a, 46)));
             if (ps.isEmpty()) {
                 LinearLayout v = Ui.columna(a);
-                v.addView(Ui.texto(a, "Mis paquetes", 15, Ui.TENUE));
-                v.addView(Ui.negrita(a, "Aún no hay ninguno", 25), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 4)));
-                v.addView(Ui.texto(a, "Cree un paquete, llénelo con al menos 3 stickers y agréguelo a WhatsApp.",
-                        16, Ui.TENUE), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 8)));
-                l.addView(Ui.conBarra(a, v), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 64)));
-                l.addView(Ui.boton(a, R.drawable.ic_nuevo_paquete, "Crear paquete", true,
-                        () -> crearPaquete(null, p -> abrirPaquete(p))), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 30)));
-            } else {
-                boolean primero = true;
-                for (Paquete p : ps) {
-                    l.addView(renglon(p), Ui.lp(Ui.M, Ui.W, Ui.dp(a, primero ? 40 : 18)));
-                    primero = false;
-                }
+                v.setGravity(Gravity.CENTER);
+                FrameLayout o = new FrameLayout(a);
+                o.setBackground(Ui.caja(Ui.TARJETA, Ui.dp(a, 48)));
+                o.addView(Ui.icono(a, R.drawable.ic_sticker, Ui.AZUL),
+                        new FrameLayout.LayoutParams(Ui.dp(a, 44), Ui.dp(a, 44), Gravity.CENTER));
+                v.addView(o, new LinearLayout.LayoutParams(Ui.dp(a, 96), Ui.dp(a, 96)));
+                TextView t = Ui.negrita(a, "Cree su primer paquete", 21);
+                t.setGravity(Gravity.CENTER);
+                v.addView(t, Ui.lp(Ui.M, Ui.W, Ui.dp(a, 22)));
+                t = Ui.texto(a, "Llénelo con 3 stickers o más y agréguelo a WhatsApp.", 16, Ui.TENUE);
+                t.setGravity(Gravity.CENTER);
+                v.addView(t, Ui.lp(Ui.dp(a, 270), Ui.W, Ui.dp(a, 8)));
+                v.addView(Ui.boton(a, R.drawable.ic_mas, "Crear paquete", true, this::nuevo),
+                        Ui.lp(Ui.dp(a, 230), Ui.W, Ui.dp(a, 26)));
+                l.addView(v, new LinearLayout.LayoutParams(Ui.M, 0, 1));
+                return s;
             }
-            l.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1));
-            l.addView(Ui.texto(a, "Versión " + Actualizador.instalada(a).versionName, 13, 0x99FFFFFF),
-                    Ui.lp(Ui.W, Ui.W, Ui.dp(a, 40)));
-            s.addView(l);
+            for (int i = 0; i < ps.size(); i += 2) {
+                LinearLayout f = new LinearLayout(a);
+                f.setBaselineAligned(false);
+                f.addView(tarjeta(ps.get(i)), new LinearLayout.LayoutParams(0, Ui.W, 1));
+                LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, Ui.W, 1);
+                q.leftMargin = Ui.dp(a, 12);
+                f.addView(i + 1 < ps.size() ? tarjeta(ps.get(i + 1)) : new View(a), q);
+                l.addView(f, Ui.lp(Ui.M, Ui.W, Ui.dp(a, i == 0 ? 22 : 12)));
+            }
             return s;
         }
 
-        private View renglon(Paquete p) {
+        private void nuevo() {
+            crearPaquete(null, Principal.this::abrirPaquete);
+        }
+
+        private View tarjeta(Paquete p) {
             Principal a = Principal.this;
             LinearLayout v = Ui.columna(a);
-            v.addView(Ui.texto(a, p.tipo(), 15, Ui.TENUE));
-            v.addView(Ui.negrita(a, p.nombre, 25), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 3)));
-            String e = p.stickers.size() + " de 30 stickers";
-            if (p.pendiente()) e += "\nCambios sin actualizar en WhatsApp";
-            else if (!p.completo()) e += "\n" + faltan(p);
-            v.addView(Ui.texto(a, e, 15, Ui.TENUE), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 5)));
-            if (!p.stickers.isEmpty()) {
+            int m = Ui.dp(a, 14);
+            v.setPadding(m, m, m, m);
+            v.setBackground(Ui.tocable(Ui.caja(Ui.TARJETA, Ui.dp(a, 24)), Ui.dp(a, 24)));
+            int hueco = Ui.dp(a, 8);
+            int lado = (getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 52) - 4 * m) / 4 - hueco / 2;
+            for (int fila = 0; fila < 2; fila++) {
                 LinearLayout f = new LinearLayout(a);
-                for (int i = 0; i < Math.min(4, p.stickers.size()); i++) {
-                    LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(Ui.dp(a, 46), Ui.dp(a, 46));
-                    q.rightMargin = Ui.dp(a, 8);
-                    f.addView(miniatura(p, p.stickers.get(i), 46), q);
+                for (int k = 0; k < 2; k++) {
+                    int i = fila * 2 + k;
+                    View x;
+                    if (i < p.stickers.size()) {
+                        x = miniatura(p, p.stickers.get(i), 60);
+                        x.setBackground(Ui.caja(0, Ui.dp(a, 12)));  // solo da la forma del recorte
+                        x.setClipToOutline(true);
+                    }
+                    else {
+                        x = new View(a);
+                        x.setBackground(Ui.caja(0xFF20232F, Ui.dp(a, 14)));
+                    }
+                    LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(lado, lado);
+                    if (k == 1) q.leftMargin = hueco;
+                    f.addView(x, q);
                 }
-                v.addView(f, Ui.lp(Ui.M, Ui.W, Ui.dp(a, 12)));
+                v.addView(f, Ui.lp(Ui.W, Ui.W, fila == 0 ? 0 : hueco));
             }
-            LinearLayout r = Ui.conBarra(a, v);
-            r.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 8));
-            r.setBackground(Ui.tocable(null, Ui.dp(a, 12)));
-            r.setContentDescription("Paquete " + p.nombre + ", " + p.tipo() + ", " + p.stickers.size() + " de 30");
-            r.setOnClickListener(x -> abrirPaquete(p));
-            return r;
+            TextView n = Ui.texto(a, p.nombre, 17, Ui.BLANCO);
+            n.setTypeface(getResources().getFont(R.font.manrope_negrita));
+            n.setMaxLines(1);
+            n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            v.addView(n, Ui.lp(Ui.M, Ui.W, Ui.dp(a, 14)));
+            v.addView(Ui.texto(a, p.stickers.size() + " de 30", 14, Ui.TENUE), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 3)));
+            TextView e = Ui.etiqueta(a, p.pendiente() ? "Por actualizar" : p.animado ? "Animados" : "Imágenes");
+            if (p.pendiente()) {
+                e.setBackground(Ui.caja(Ui.AZUL, Ui.dp(a, 9)));
+                e.setTextColor(Ui.BLANCO);
+            }
+            v.addView(e, Ui.lp(Ui.W, Ui.W, Ui.dp(a, 12)));
+            v.setContentDescription("Paquete " + p.nombre + ", " + p.tipo() + ", " + p.stickers.size() + " de 30"
+                    + (p.pendiente() ? ", cambios sin actualizar en WhatsApp" : ""));
+            v.setOnClickListener(x -> abrirPaquete(p));
+            return v;
         }
 
         @Override
-        void franja(LinearLayout f) {
-            franjaGeneral(f, true);
+        Barra barra() {
+            return menu(0);
+        }
+    }
+
+    // ---- Pantalla: crear ----
+
+    final class Crear extends Pantalla {
+        @Override
+        View crear() {
+            Principal a = Principal.this;
+            destino = null;
+            LinearLayout l = Ui.columna(a);
+            ScrollView s = desplazable(l);
+            l.addView(Ui.negrita(a, "Crear sticker", 28));
+            l.addView(Ui.texto(a, "¿Con qué lo va a hacer?", 16, Ui.TENUE), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 6)));
+            l.addView(opcion(R.drawable.ic_imagen, "Una imagen", "Sticker estático, con o sin fondo", () -> pedir(false)),
+                    Ui.lp(Ui.M, Ui.W, Ui.dp(a, 26)));
+            l.addView(opcion(R.drawable.ic_video, "Un video", "Sticker animado con sonido, hasta 10 segundos", () -> pedir(true)),
+                    Ui.lp(Ui.M, Ui.W, Ui.dp(a, 12)));
+            return s;
+        }
+
+        @Override
+        boolean volver() {
+            irA(0);
+            return true;
+        }
+
+        @Override
+        Barra barra() {
+            return menu(1);
+        }
+    }
+
+    /** Renglón amplio: icono en círculo, título y explicación. */
+    private View opcion(int icono, String titulo, String sub, Runnable r) {
+        LinearLayout f = new LinearLayout(this);
+        f.setGravity(Gravity.CENTER_VERTICAL);
+        int m = Ui.dp(this, 18);
+        f.setPadding(m, m, m, m);
+        Drawable fondo = Ui.caja(Ui.TARJETA, Ui.dp(this, 24));
+        f.setBackground(r == null ? fondo : Ui.tocable(fondo, Ui.dp(this, 24)));
+        FrameLayout o = new FrameLayout(this);
+        o.setBackground(Ui.caja(r == null ? Ui.PIEZA : Ui.AZUL, Ui.dp(this, 26)));
+        o.addView(Ui.icono(this, icono, Ui.BLANCO), new FrameLayout.LayoutParams(Ui.dp(this, 26), Ui.dp(this, 26), Gravity.CENTER));
+        f.addView(o, new LinearLayout.LayoutParams(Ui.dp(this, 52), Ui.dp(this, 52)));
+        LinearLayout t = Ui.columna(this);
+        TextView n = Ui.texto(this, titulo, 17, Ui.BLANCO);
+        n.setTypeface(getResources().getFont(R.font.manrope_negrita));
+        t.addView(n);
+        t.addView(Ui.texto(this, sub, 14.5f, Ui.TENUE), Ui.lp(Ui.M, Ui.W, Ui.dp(this, 3)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.W, 1);
+        p.leftMargin = Ui.dp(this, 16);
+        f.addView(t, p);
+        f.setContentDescription(titulo + ". " + sub);
+        if (r != null) {
+            f.addView(Ui.icono(this, R.drawable.ic_ir, Ui.TENUE), new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
+            f.setOnClickListener(v -> r.run());
+        }
+        return f;
+    }
+
+    // ---- Pantalla: ajustes ----
+
+    final class Ajustes extends Pantalla {
+        @Override
+        View crear() {
+            Principal a = Principal.this;
+            LinearLayout l = Ui.columna(a);
+            ScrollView s = desplazable(l);
+            l.addView(Ui.negrita(a, "Ajustes", 28));
+            l.addView(opcion(R.drawable.ic_actualizar, nueva == null ? "Actualizar la app" : "Versión " + nueva.nombre + " disponible",
+                    nueva == null ? "Buscar si hay una versión nueva" : "Toque para descargarla e instalarla", a::actualizar),
+                    Ui.lp(Ui.M, Ui.W, Ui.dp(a, 26)));
+            l.addView(opcion(R.drawable.ic_candado, "Privacidad", "Sus stickers se guardan solo en este teléfono", null),
+                    Ui.lp(Ui.M, Ui.W, Ui.dp(a, 12)));
+            l.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1));
+            ImageView logo = new ImageView(a);
+            logo.setImageResource(R.drawable.logo);
+            logo.setContentDescription("Estiker");
+            LinearLayout.LayoutParams p = Ui.lp(Ui.dp(a, 130), Ui.dp(a, 52), Ui.dp(a, 40));
+            p.gravity = Gravity.CENTER_HORIZONTAL;
+            l.addView(logo, p);
+            TextView v = Ui.texto(a, "Versión " + Actualizador.instalada(a).versionName, 14, Ui.TENUE);
+            v.setGravity(Gravity.CENTER);
+            l.addView(v, Ui.lp(Ui.M, Ui.W, Ui.dp(a, 12)));
+            return s;
+        }
+
+        @Override
+        boolean volver() {
+            irA(0);
+            return true;
+        }
+
+        @Override
+        Barra barra() {
+            return menu(2);
         }
     }
 
@@ -655,47 +768,38 @@ public class Principal extends Activity {
         View crear() {
             Principal a = Principal.this;
             LinearLayout l = Ui.columna(a);
-            LinearLayout cab = new LinearLayout(a);
-            cab.setGravity(Gravity.CENTER_VERTICAL);
-            cab.addView(Ui.botonIcono(a, R.drawable.ic_volver, "Volver", a::onBackPressed),
-                    new LinearLayout.LayoutParams(Ui.dp(a, 46), Ui.dp(a, 46)));
-            cab.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
-            cab.addView(Ui.botonIcono(a, R.drawable.ic_menu, "Opciones del paquete", this::opciones),
-                    new LinearLayout.LayoutParams(Ui.dp(a, 46), Ui.dp(a, 46)));
-            cab.setPadding(Ui.dp(a, 8), Ui.dp(a, 10), Ui.dp(a, 8), 0);
-            l.addView(cab);
-
+            l.addView(cabecera("Paquete", Ui.botonIcono(a, R.drawable.ic_menu, "Opciones del paquete", this::opciones)));
             ScrollView s = new ScrollView(a);
             s.setVerticalScrollBarEnabled(false);
             LinearLayout c = Ui.columna(a);
-            c.setPadding(Ui.dp(a, 22), Ui.dp(a, 10), Ui.dp(a, 18), Ui.dp(a, 18));
-            LinearLayout t = Ui.columna(a);
-            t.addView(Ui.texto(a, p.tipo(), 15, Ui.TENUE));
-            t.addView(Ui.negrita(a, p.nombre, 27), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 3)));
-            t.addView(Ui.texto(a, p.stickers.size() + " de 30 stickers", 15, Ui.TENUE), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 5)));
-            c.addView(Ui.conBarra(a, t));
+            c.setPadding(Ui.dp(a, 20), Ui.dp(a, 8), Ui.dp(a, 20), Ui.dp(a, 18));
+            c.addView(Ui.negrita(a, p.nombre, 27));
+            LinearLayout et = new LinearLayout(a);
+            et.addView(Ui.etiqueta(a, p.animado ? "Animados con sonido" : "Imágenes"));
+            LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(Ui.W, Ui.W);
+            ep.leftMargin = Ui.dp(a, 8);
+            et.addView(Ui.etiqueta(a, p.stickers.size() + " de 30"), ep);
+            c.addView(et, Ui.lp(Ui.M, Ui.W, Ui.dp(a, 10)));
 
             GridLayout g = new GridLayout(a);
             g.setColumnCount(3);
-            int hueco = Ui.dp(a, 8);
-            int ancho = getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 78 + 40);
+            int hueco = Ui.dp(a, 10);
+            int ancho = getResources().getDisplayMetrics().widthPixels - Ui.dp(a, 40);
             int lado = (ancho - 2 * hueco) / 3;
             int k = 0;
             if (!p.lleno()) {
                 ImageView mas = Ui.icono(a, R.drawable.ic_mas, Ui.BLANCO);
                 int q = lado / 3;
                 mas.setPadding(q, q, q, q);
-                android.graphics.drawable.GradientDrawable fondo = Ui.caja(Ui.VERDE, Ui.dp(a, 14));
-                fondo.setStroke(Ui.dp(a, 1), 0x40FFFFFF);
-                mas.setBackground(Ui.tocable(fondo, Ui.dp(a, 14)));
+                mas.setBackground(Ui.tocable(Ui.caja(Ui.AZUL, Ui.dp(a, 20)), Ui.dp(a, 20)));
                 mas.setContentDescription("Crear sticker en este paquete");
                 mas.setOnClickListener(v -> crearSticker(p));
                 g.addView(mas, celda(k++, lado, hueco));
             }
             for (Paquete.Sticker st : p.stickers) {
                 FrameLayout f = new FrameLayout(a);
-                int m = Ui.dp(a, 5);
-                f.setBackground(Ui.tocable(Ui.caja(0xFF303030, Ui.dp(a, 14)), Ui.dp(a, 14)));
+                int m = Ui.dp(a, 9);
+                f.setBackground(Ui.tocable(Ui.caja(Ui.TARJETA, Ui.dp(a, 20)), Ui.dp(a, 20)));
                 FrameLayout.LayoutParams q = new FrameLayout.LayoutParams(Ui.M, Ui.M);
                 q.setMargins(m, m, m, m);
                 f.addView(miniatura(p, st, 90), q);
@@ -703,7 +807,7 @@ public class Principal extends Activity {
                     ImageView so = Ui.icono(a, R.drawable.ic_sonido, Ui.BLANCO);
                     int r = Ui.dp(a, 4);
                     so.setPadding(r, r, r, r);
-                    so.setBackground(Ui.caja(0xD9014948, Ui.dp(a, 12)));
+                    so.setBackground(Ui.caja(Ui.AZUL, Ui.dp(a, 12)));
                     q = new FrameLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24), Gravity.BOTTOM | Gravity.RIGHT);
                     q.setMargins(0, 0, m, m);
                     f.addView(so, q);
@@ -717,7 +821,7 @@ public class Principal extends Activity {
             s.addView(c);
             l.addView(s, new LinearLayout.LayoutParams(Ui.M, 0, 1));
             pie = Ui.columna(a);
-            pie.setPadding(Ui.dp(a, 22), Ui.dp(a, 10), Ui.dp(a, 18), Ui.dp(a, 16));
+            pie.setPadding(Ui.dp(a, 20), Ui.dp(a, 10), Ui.dp(a, 20), Ui.dp(a, 36));
             l.addView(pie);
             dibujarPie(p.enviada > 0);
             comprobar();
@@ -818,8 +922,8 @@ public class Principal extends Activity {
         }
 
         @Override
-        void franja(LinearLayout f) {
-            franjaGeneral(f, true);
+        Barra barra() {
+            return menu(0);
         }
     }
 
@@ -828,7 +932,7 @@ public class Principal extends Activity {
         LinearLayout l = Ui.columna(this);
         l.setGravity(Gravity.CENTER_HORIZONTAL);
         ImageView i = new ImageView(this);
-        i.setBackground(Ui.caja(0xFF3C3C3C, Ui.dp(this, 18)));
+        i.setBackground(Ui.caja(Ui.PIEZA, Ui.dp(this, 24)));
         int m = Ui.dp(this, 14);
         i.setPadding(m, m, m, m);
         l.addView(i, new LinearLayout.LayoutParams(Ui.dp(this, 250), Ui.dp(this, 250)));
@@ -947,7 +1051,7 @@ public class Principal extends Activity {
                 App.UI.post(() -> {
                     if (!viva()) return;
                     nueva = n;
-                    if (n != null) dibujarFranja();
+                    menu.avisar(n != null ? 2 : -1);
                 });
             } catch (Exception e) {
                 // sin internet: se intentará la próxima vez
@@ -975,12 +1079,12 @@ public class Principal extends Activity {
                     Ui.aviso(this, "No se pudo buscar", "Revise su conexión a internet y vuelva a intentarlo.", "Entendido", null, null);
                 } else if (r == null) {
                     nueva = null;
-                    dibujarFranja();
+                    if (pila.peek() instanceof Ajustes) mostrar();
                     Ui.aviso(this, "Estiker está al día", "Tiene la versión " + Actualizador.instalada(this).versionName + ", la más reciente.",
                             "Entendido", null, null);
                 } else {
                     nueva = r;
-                    dibujarFranja();
+                    if (pila.peek() instanceof Ajustes) mostrar();
                     Ui.aviso(this, "Hay una versión nueva: " + r.nombre, r.notas.isEmpty() ? null : r.notas,
                             "Descargar e instalar", this::descargar, "Ahora no");
                 }

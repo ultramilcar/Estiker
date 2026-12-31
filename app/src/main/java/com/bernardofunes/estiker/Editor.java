@@ -29,9 +29,9 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 
-/** Crear un sticker: encuadre, forma, fondo o recorte, texto y sonido. Nada más. */
+/** Crear un sticker: la imagen arriba, el tramo del video debajo y las herramientas al pie. */
 final class Editor extends Principal.Pantalla {
-    private static final int ENCUADRE = 0, FORMA = 1, FONDO = 2, RECORTE = 3, TEXTO = 4, SONIDO = 5;
+    private static final int ENCUADRE = 0, FORMA = 1, FONDO = 2, TEXTO = 3, SONIDO = 4;
     private static final int S_ORIGINAL = 0, S_NINGUNO = 1, S_VOZ = 2, S_ARCHIVO = 3;
     private static final int KB = 1024;
 
@@ -47,7 +47,11 @@ final class Editor extends Principal.Pantalla {
     private int panel = ENCUADRE;
     private Lienzo lienzo;
     private LinearLayout opciones;
-    private TextView titulo;
+    private Barra menu;
+    private LinearLayout enderezar;
+    private TextView tIni, tDur, tFin;
+    private ImageView tocar;
+    private boolean detenido;
 
     // Video
     private final long total;
@@ -87,18 +91,12 @@ final class Editor extends Principal.Pantalla {
     @Override
     View crear() {
         LinearLayout l = Ui.columna(a);
-        LinearLayout cab = new LinearLayout(a);
-        cab.setGravity(Gravity.CENTER_VERTICAL);
-        cab.setPadding(Ui.dp(a, 8), Ui.dp(a, 10), Ui.dp(a, 16), Ui.dp(a, 4));
-        cab.addView(Ui.botonIcono(a, R.drawable.ic_volver, "Volver", a::onBackPressed),
-                new LinearLayout.LayoutParams(Ui.dp(a, 46), Ui.dp(a, 46)));
-        titulo = Ui.negrita(a, "", 21);
-        cab.addView(titulo, new LinearLayout.LayoutParams(0, Ui.W, 1));
-        l.addView(cab);
+        l.addView(a.cabecera("Crear sticker", Ui.pastilla(a, 0, "Guardar", this::guardar)));
 
         lienzo = new Lienzo(a);
         lienzo.comp = comp;
         lienzo.imagen = fuente();
+        lienzo.alSoltar = this::marcarInclinado;
         if (animado) lienzo.prepararVideo(new Lienzo.Superficie() {
             @Override
             public void lista(Surface s) {
@@ -112,71 +110,86 @@ final class Editor extends Principal.Pantalla {
                 superficie = null;
             }
         });
-        int m = Ui.dp(a, 16);
-        LinearLayout nido = new LinearLayout(a);
-        nido.setGravity(Gravity.CENTER);
-        nido.setPadding(m, Ui.dp(a, 4), m, 0);
-        nido.addView(lienzo, new LinearLayout.LayoutParams(Ui.M, Ui.W));
-        l.addView(nido);
+        // El cuadrado se ve entero: el marco redondeado queda por fuera.
+        int m = Ui.dp(a, 20), borde = Ui.dp(a, 10);
+        android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
+        int lado = Math.min(dm.widthPixels - 2 * m, Math.round(dm.heightPixels * (animado ? 0.40f : 0.46f)));
+        LinearLayout marco = new LinearLayout(a);
+        marco.setGravity(Gravity.CENTER);
+        marco.setBackground(Ui.caja(Ui.TARJETA, Ui.dp(a, 24)));
+        marco.setPadding(borde, borde, borde, borde);
+        marco.addView(lienzo, new LinearLayout.LayoutParams(lado - 2 * borde, lado - 2 * borde));
+        LinearLayout.LayoutParams mp = Ui.lp(Ui.M, Ui.W, Ui.dp(a, 4));
+        mp.leftMargin = mp.rightMargin = m;
+        l.addView(marco, mp);
+        if (animado) l.addView(tiempos(), Ui.lp(Ui.M, Ui.W, Ui.dp(a, 12)));
 
         ScrollView s = new ScrollView(a);
-        s.setFillViewport(true);
         s.setVerticalScrollBarEnabled(false);
         opciones = Ui.columna(a);
-        opciones.setPadding(m, Ui.dp(a, 18), m, Ui.dp(a, 10));
+        opciones.setPadding(m, Ui.dp(a, animado ? 10 : 20), m, Ui.dp(a, 34));
         s.addView(opciones);
         l.addView(s, new LinearLayout.LayoutParams(Ui.M, 0, 1));
-
-        LinearLayout pie = Ui.columna(a);
-        pie.setPadding(m, Ui.dp(a, 6), m, Ui.dp(a, 16));
-        pie.addView(Ui.boton(a, R.drawable.ic_listo, "Guardar sticker", true, this::guardar));
-        l.addView(pie);
         dibujarPanel();
         return l;
     }
 
-    @Override
-    void franja(LinearLayout f) {
-        a.enFranja(f, R.drawable.ic_encuadre, "Encuadre", panel == ENCUADRE, () -> ir(ENCUADRE));
-        a.enFranja(f, R.drawable.ic_forma, "Forma", panel == FORMA, () -> ir(FORMA));
-        if (animado) {
-            a.enFranja(f, R.drawable.ic_recorte, "Tramo", panel == RECORTE, () -> ir(RECORTE));
-        } else {
-            a.enFranja(f, R.drawable.ic_fondo, "Fondo", panel == FONDO, () -> ir(FONDO));
-        }
-        a.enFranja(f, R.drawable.ic_texto, "Texto", panel == TEXTO, () -> ir(TEXTO));
-        if (animado) a.enFranja(f, R.drawable.ic_sonido, "Sonido", panel == SONIDO, () -> ir(SONIDO));
+    private int[] herramientas() {
+        return animado ? new int[]{ENCUADRE, FORMA, TEXTO, SONIDO} : new int[]{ENCUADRE, FORMA, FONDO, TEXTO};
     }
 
-    private void ir(int p) {
-        if (grabadora.grabando()) return;
-        panel = p;
-        dibujarPanel();
-        a.dibujarFranja();
+    @Override
+    Barra barra() {
+        if (menu == null) {
+            int[] h = herramientas(), ic = new int[h.length];
+            String[] n = new String[h.length];
+            int[] iconos = {R.drawable.ic_encuadre, R.drawable.ic_forma, R.drawable.ic_fondo, R.drawable.ic_texto, R.drawable.ic_sonido};
+            String[] nombres = {"Encuadre", "Forma", "Fondo", "Texto", "Sonido"};
+            for (int i = 0; i < h.length; i++) {
+                ic[i] = iconos[h[i]];
+                n[i] = nombres[h[i]];
+            }
+            menu = new Barra(a, ic, n, 0, i -> {
+                if (grabadora.grabando()) return;
+                menu.activar(i);
+                panel = h[i];
+                dibujarPanel();
+            });
+        }
+        return menu;
     }
 
     private void dibujarPanel() {
         opciones.removeAllViews();
-        banda = null;
+        enderezar = null;
+        nivelVoz = null;
         switch (panel) {
             case ENCUADRE:
-                titulo.setText("Encuadre");
-                opciones.addView(guia("Arrastre para mover. Con dos dedos acerque o gire."));
-                opciones.addView(fila(Ui.ficha(a, "Llenar", false, () -> hacer(comp::llenar)),
-                        Ui.ficha(a, "Ver completo", false, () -> hacer(comp::ajustar))), arriba(14));
-                opciones.addView(fila(Ui.ficha(a, "Girar 90°", false, () -> hacer(comp::girar90))), arriba(10));
+                enderezar = Ui.pieza(a, R.drawable.ic_enderezar, "Enderezar", comp.inclinado(), () -> {
+                    comp.enderezar();
+                    lienzo.destello(false, false, true);
+                    marcarInclinado();
+                });
+                opciones.addView(fila(enderezar,
+                        Ui.pieza(a, R.drawable.ic_centrar_h, "Centrar\nhorizontal", false, () -> {
+                            comp.centrarHorizontal();
+                            lienzo.destello(true, false, false);
+                        }),
+                        Ui.pieza(a, R.drawable.ic_centrar_v, "Centrar\nvertical", false, () -> {
+                            comp.centrarVertical();
+                            lienzo.destello(false, true, false);
+                        })));
+                opciones.addView(fila(
+                        Ui.pieza(a, R.drawable.ic_girar, "Girar 90°", false, () -> hacer(comp::girar90)),
+                        Ui.pieza(a, R.drawable.ic_llenar, "Llenar", false, () -> hacer(comp::llenar)),
+                        Ui.pieza(a, R.drawable.ic_completo, "Ver completo", false, () -> hacer(comp::ajustar))), arriba(10));
                 break;
             case FORMA:
-                titulo.setText("Forma");
-                opciones.addView(guia("El sticker siempre es cuadrado. Elija cómo se ve su borde."));
                 opciones.addView(fila(forma("Cuadrado", Composicion.CUADRADO), forma("Suave", Composicion.REDONDEADO),
-                        forma("Círculo", Composicion.CIRCULO)), arriba(14));
+                        forma("Círculo", Composicion.CIRCULO)));
                 break;
             case FONDO:
                 panelFondo();
-                break;
-            case RECORTE:
-                panelTramo();
                 break;
             case TEXTO:
                 panelTexto();
@@ -186,9 +199,15 @@ final class Editor extends Principal.Pantalla {
         }
     }
 
+    /** El botón se enciende mientras haya algo que enderezar. */
+    private void marcarInclinado() {
+        if (enderezar != null) enderezar.setBackground(Ui.opcion(a, comp.inclinado(), Ui.dp(a, 16)));
+    }
+
     private void hacer(Runnable r) {
         r.run();
         lienzo.refrescar();
+        marcarInclinado();
     }
 
     private TextView guia(String s) {
@@ -223,7 +242,7 @@ final class Editor extends Principal.Pantalla {
         TextView t = Ui.texto(a, s, 13.5f, Ui.BLANCO);
         t.setGravity(Gravity.CENTER);
         c.addView(t, arriba(8));
-        c.setBackground(Ui.opcion(a, comp.forma == f, Ui.dp(a, 12)));
+        c.setBackground(Ui.opcion(a, comp.forma == f, Ui.dp(a, 16)));
         c.setContentDescription(s);
         c.setOnClickListener(x -> {
             comp.forma = f;
@@ -240,7 +259,7 @@ final class Editor extends Principal.Pantalla {
             android.widget.FrameLayout n = new android.widget.FrameLayout(a);
             boolean si = c == elegido;
             GradientDrawable g = Ui.caja(c, Ui.dp(a, 19));
-            g.setStroke(Ui.dp(a, si ? 2.5f : 1), si ? Ui.BLANCO : 0x59FFFFFF);
+            g.setStroke(Ui.dp(a, si ? 3 : 1), si ? Ui.AZUL : 0xFF4A4F63);
             View v = new View(a);
             v.setBackground(g);
             n.addView(v, new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 36), Ui.dp(a, 36), Gravity.CENTER));
@@ -259,13 +278,11 @@ final class Editor extends Principal.Pantalla {
     // ---- Fondo (solo imágenes) ----
 
     private void panelFondo() {
-        titulo.setText("Fondo");
-        opciones.addView(guia("Si elige transparente o un color, la figura se recorta sola."));
         opciones.addView(fila(
                 Ui.ficha(a, "Original", comp.fondo == Composicion.ORIGINAL, () -> ponerFondo(Composicion.ORIGINAL)),
-                Ui.ficha(a, "Transparente", comp.fondo == Composicion.TRANSPARENTE, () -> ponerFondo(Composicion.TRANSPARENTE))),
-                arriba(14));
-        opciones.addView(colores(Composicion.PALETA, comp.fondo, this::ponerFondo), arriba(14));
+                Ui.ficha(a, "Transparente", comp.fondo == Composicion.TRANSPARENTE, () -> ponerFondo(Composicion.TRANSPARENTE))));
+        opciones.addView(colores(Composicion.PALETA, comp.fondo, this::ponerFondo), arriba(12));
+        opciones.addView(guia("Con transparente o un color, la figura se recorta sola."), arriba(10));
     }
 
     private void ponerFondo(int f) {
@@ -325,37 +342,75 @@ final class Editor extends Principal.Pantalla {
         }
     }
 
-    // ---- Tramo (solo videos) ----
+    // ---- Tramo y reproducción (solo videos) ----
 
-    private void panelTramo() {
-        titulo.setText("Tramo");
-        TextView t = Ui.texto(a, tramo(), 17, Ui.BLANCO);
-        t.setTypeface(Ui.medio(a));
-        t.setGravity(Gravity.CENTER);
-        opciones.addView(t);
+    private View tiempos() {
+        LinearLayout l = Ui.columna(a);
+        int m = Ui.dp(a, 20);
+        l.setPadding(m, 0, m, 0);
         banda = new Banda(a, total, Sonido.MAX_MS, ini, fin, (i, f, soltado) -> {
             boolean cambioIni = i != ini;
             ini = i;
             fin = f;
-            t.setText(tramo());
-            if (mpListo) {
-                if (!soltado) {
-                    if (mp.isPlaying()) mp.pause();
-                    mp.seekTo(cambioIni ? ini : fin, MediaPlayer.SEEK_CLOSEST);
-                } else {
-                    reiniciar();
-                }
+            ponerTiempos();
+            if (!mpListo) return;
+            if (soltado) {
+                if (detenido) mp.seekTo(ini, MediaPlayer.SEEK_CLOSEST);
+                else reiniciar();
+            } else {
+                if (mp.isPlaying()) mp.pause();
+                soltarAparte();
+                mp.seekTo(cambioIni ? ini : fin, MediaPlayer.SEEK_CLOSEST);
             }
         });
         for (int i = 0; i < vistas.length; i++) if (vistas[i] != null) banda.vista(i, vistas[i]);
-        opciones.addView(banda, arriba(12));
-        opciones.addView(guia("Hasta 10 segundos. Mientras más corto, más nítido se ve."), arriba(14));
+        l.addView(banda);
+
+        android.widget.FrameLayout f = new android.widget.FrameLayout(a);
+        tIni = Ui.texto(a, "", 13.5f, Ui.TENUE);
+        tFin = Ui.texto(a, "", 13.5f, Ui.TENUE);
+        tDur = Ui.texto(a, "", 13.5f, Ui.BLANCO);
+        tDur.setTypeface(Ui.medio(a));
+        tocar = Ui.icono(a, R.drawable.ic_pausa, Ui.BLANCO);
+        int p = Ui.dp(a, 11);
+        tocar.setPadding(p, p, p, p);
+        tocar.setBackground(Ui.tocable(Ui.caja(Ui.AZUL, Ui.dp(a, 23)), Ui.dp(a, 23)));
+        tocar.setOnClickListener(v -> alternar());
+        f.addView(tIni, new android.widget.FrameLayout.LayoutParams(Ui.W, Ui.W, Gravity.LEFT | Gravity.TOP));
+        f.addView(tFin, new android.widget.FrameLayout.LayoutParams(Ui.W, Ui.W, Gravity.RIGHT | Gravity.TOP));
+        f.addView(tocar, new android.widget.FrameLayout.LayoutParams(Ui.dp(a, 46), Ui.dp(a, 46), Gravity.CENTER));
+        android.widget.FrameLayout.LayoutParams q = new android.widget.FrameLayout.LayoutParams(Ui.W, Ui.W, Gravity.RIGHT | Gravity.BOTTOM);
+        f.addView(tDur, q);
+        LinearLayout.LayoutParams fp = Ui.lp(Ui.M, Ui.dp(a, 46), Ui.dp(a, 8));
+        fp.leftMargin = fp.rightMargin = Ui.dp(a, 4);
+        l.addView(f, fp);
+        ponerTiempos();
+        ponerTocar();
         pedirVistas();
+        return l;
     }
 
-    private String tramo() {
-        return Ui.tiempo(ini) + " a " + Ui.tiempo(fin) + "  ·  "
-                + String.format(java.util.Locale.ROOT, "%.1f s", (fin - ini) / 1000f);
+    private void ponerTiempos() {
+        tIni.setText(Ui.tiempo(ini));
+        tFin.setText(Ui.tiempo(fin));
+        tDur.setText(String.format(java.util.Locale.ROOT, "Dura %.1f s", (fin - ini) / 1000f));
+    }
+
+    private void ponerTocar() {
+        if (tocar == null) return;
+        tocar.setImageResource(detenido ? R.drawable.ic_reproducir : R.drawable.ic_pausa);
+        tocar.setContentDescription(detenido ? "Reproducir" : "Pausar");
+    }
+
+    private void alternar() {
+        if (!mpListo || grabadora.grabando()) return;
+        detenido = !detenido;
+        ponerTocar();
+        if (detenido) {
+            App.UI.removeCallbacks(vigilar);
+            if (mp.isPlaying()) mp.pause();
+            soltarAparte();
+        } else reiniciar();
     }
 
     private void pedirVistas() {
@@ -390,14 +445,11 @@ final class Editor extends Principal.Pantalla {
     // ---- Texto ----
 
     private void panelTexto() {
-        titulo.setText("Texto");
         boolean hay = !comp.texto.trim().isEmpty();
         TextView c = Ui.texto(a, hay ? comp.texto : "Toque para escribir", 18, hay ? Ui.BLANCO : 0x99FFFFFF);
         c.setSingleLine(true);
         c.setPadding(Ui.dp(a, 14), Ui.dp(a, 13), Ui.dp(a, 14), Ui.dp(a, 13));
-        GradientDrawable g = Ui.caja(0xFF1E1E1E, Ui.dp(a, 12));
-        g.setStroke(Ui.dp(a, 1), 0x33FFFFFF);
-        c.setBackground(g);
+        c.setBackground(Ui.tocable(Ui.caja(Ui.TARJETA, Ui.dp(a, 16)), Ui.dp(a, 16)));
         c.setContentDescription("Texto del sticker");
         c.setOnClickListener(v -> escribir());
         opciones.addView(c);
@@ -430,10 +482,14 @@ final class Editor extends Principal.Pantalla {
         }), arriba(10));
         opciones.addView(fila(lugar("Arriba", Composicion.ARRIBA), lugar("Centro", Composicion.CENTRO),
                 lugar("Abajo", Composicion.ABAJO)), arriba(10));
-        opciones.addView(fila(Ui.ficha(a, comp.contorno ? "Con contorno" : "Sin contorno", comp.contorno, () -> {
-            comp.contorno = !comp.contorno;
+        opciones.addView(fila(contorno("Con contorno", true), contorno("Sin contorno", false)), arriba(10));
+    }
+
+    private View contorno(String s, boolean si) {
+        return Ui.ficha(a, s, comp.contorno == si, () -> {
+            comp.contorno = si;
             cambioTexto();
-        })), arriba(10));
+        });
     }
 
     private View lugar(String s, int p) {
@@ -491,22 +547,30 @@ final class Editor extends Principal.Pantalla {
     private TextView nivelVoz;
 
     private void panelSonido() {
-        titulo.setText("Sonido");
-        nivelVoz = null;
-        if (conAudio) opciones.addView(opcionSonido(S_ORIGINAL, R.drawable.ic_video, "El del video", null));
-        opciones.addView(opcionSonido(S_NINGUNO, R.drawable.ic_silencio, "Sin sonido", null), arriba(conAudio ? 8 : 0));
-        opciones.addView(opcionSonido(S_VOZ, R.drawable.ic_microfono, voz == null ? "Grabar mi voz" : "Mi voz",
-                voz == null ? "Hasta 10 segundos" : Ui.tiempo(durVoz) + "  ·  toque para grabar otra vez"), arriba(8));
-        opciones.addView(opcionSonido(S_ARCHIVO, R.drawable.ic_nota, archivo == null ? "Elegir un audio" : nombreArchivo,
-                archivo == null ? "De su teléfono" : "Toque para cambiarlo"), arriba(8));
+        boolean graba = grabadora.grabando();
+        View suyo = sonidoPieza(S_ORIGINAL, R.drawable.ic_video, "El del video");
+        if (!conAudio) {
+            suyo.setAlpha(0.4f);
+            suyo.setOnClickListener(v -> a.nota("Este video no trae sonido"));
+        }
+        opciones.addView(fila(suyo, sonidoPieza(S_NINGUNO, R.drawable.ic_silencio, "Sin sonido"),
+                graba ? Ui.pieza(a, R.drawable.ic_detener, "Detener", true, grabadora::parar)
+                        : sonidoPieza(S_VOZ, R.drawable.ic_microfono, "Mi voz"),
+                sonidoPieza(S_ARCHIVO, R.drawable.ic_nota, "Un audio")));
+        String s = graba ? "Grabando…"
+                : sonido == S_VOZ ? "Su voz, " + String.format(java.util.Locale.ROOT, "%.1f s", durVoz / 1000f) + ". Toque Mi voz para grabar otra vez."
+                : sonido == S_ARCHIVO ? nombreArchivo + ". Toque Un audio para cambiarlo."
+                : sonido == S_NINGUNO ? "El sticker no tendrá sonido." : "Se usa el sonido del tramo elegido.";
+        nivelVoz = guia(s);
+        opciones.addView(nivelVoz, arriba(12));
         if (sonido == S_ARCHIVO && durArchivo > Sonido.MAX_MS) {
             TextView t = guia("Empieza en " + Ui.tiempo(iniArchivo));
             opciones.addView(t, arriba(12));
             SeekBar b = new SeekBar(a);
             b.setMax((int) (durArchivo - Sonido.MAX_MS));
             b.setProgress((int) iniArchivo);
-            b.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.BLANCO));
-            b.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.BLANCO));
+            b.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.AZUL));
+            b.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.AZUL));
             b.setContentDescription("Dónde empieza el audio");
             b.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override
@@ -528,30 +592,8 @@ final class Editor extends Principal.Pantalla {
         }
     }
 
-    private View opcionSonido(int cual, int icono, String s, String sub) {
-        LinearLayout f = new LinearLayout(a);
-        f.setGravity(Gravity.CENTER_VERTICAL);
-        f.setMinimumHeight(Ui.dp(a, 54));
-        f.setPadding(Ui.dp(a, 14), Ui.dp(a, 7), Ui.dp(a, 12), Ui.dp(a, 7));
-        f.addView(Ui.icono(a, icono, Ui.BLANCO), new LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)));
-        LinearLayout t = Ui.columna(a);
-        TextView n = Ui.texto(a, s, 16, Ui.BLANCO);
-        n.setTypeface(Ui.medio(a));
-        n.setMaxLines(1);
-        n.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.addView(n);
-        if (sub != null) {
-            TextView x = Ui.texto(a, sub, 13, Ui.TENUE);
-            t.addView(x);
-            if (cual == S_VOZ) nivelVoz = x;
-        }
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.W, 1);
-        p.leftMargin = Ui.dp(a, 12);
-        f.addView(t, p);
-        f.setBackground(Ui.opcion(a, sonido == cual, Ui.dp(a, 12)));
-        f.setSelected(sonido == cual);
-        f.setOnClickListener(v -> elegirSonido(cual));
-        return f;
+    private View sonidoPieza(int cual, int icono, String s) {
+        return Ui.pieza(a, icono, s, sonido == cual && !grabadora.grabando(), () -> elegirSonido(cual));
     }
 
     private void elegirSonido(int cual) {
@@ -568,6 +610,8 @@ final class Editor extends Principal.Pantalla {
             return;
         }
         sonido = cual;
+        detenido = false;
+        ponerTocar();
         dibujarPanel();
         reiniciar();
     }
@@ -576,7 +620,6 @@ final class Editor extends Principal.Pantalla {
         soltarAparte();
         if (mpListo && mp.isPlaying()) mp.pause();
         File f = new File(a.getCacheDir(), "voz_" + System.currentTimeMillis() + ".wav");
-        if (nivelVoz != null) nivelVoz.setText("Grabando… toque para terminar");
         a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         grabadora.empezar(f, new Sonido.Grabadora.Aviso() {
             @Override
@@ -584,7 +627,7 @@ final class Editor extends Principal.Pantalla {
                 if (nivelVoz == null) return;
                 StringBuilder s = new StringBuilder();
                 for (int i = 0; i < Math.round(Math.sqrt(v) * 9); i++) s.append('|');
-                nivelVoz.setText("● " + Ui.tiempo(ms) + "  toque para terminar  " + s);
+                nivelVoz.setText(String.format(java.util.Locale.ROOT, "Grabando %.1f de 9.9 s  %s", ms / 1000f, s));
             }
 
             @Override
@@ -592,6 +635,8 @@ final class Editor extends Principal.Pantalla {
                 a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 if (!a.viva()) return;
                 if (wav != null) {
+                    detenido = false;
+                    ponerTocar();
                     voz = Uri.fromFile(wav);
                     durVoz = ms;
                     sonido = S_VOZ;
@@ -602,6 +647,7 @@ final class Editor extends Principal.Pantalla {
                 reiniciar();
             }
         });
+        if (panel == SONIDO) dibujarPanel();
     }
 
     void audioElegido(Uri u) {
@@ -639,6 +685,8 @@ final class Editor extends Principal.Pantalla {
                 iniArchivo = 0;
                 nombreArchivo = nombre;
                 sonido = S_ARCHIVO;
+                detenido = false;
+                ponerTocar();
                 if (panel == SONIDO) dibujarPanel();
                 reiniciar();
             });
@@ -650,7 +698,7 @@ final class Editor extends Principal.Pantalla {
     private final Runnable vigilar = new Runnable() {
         @Override
         public void run() {
-            if (!mpListo || pausado) return;
+            if (!mpListo || pausado || detenido) return;
             try {
                 int p = mp.getCurrentPosition();
                 if (banda != null) {
@@ -705,6 +753,10 @@ final class Editor extends Principal.Pantalla {
     private void reiniciar() {
         if (!mpListo || pausado || grabadora.grabando()) return;
         App.UI.removeCallbacks(vigilar);
+        if (detenido) {
+            mp.seekTo(ini, MediaPlayer.SEEK_CLOSEST);
+            return;
+        }
         try {
             float v = sonido == S_ORIGINAL ? 1 : 0;
             mp.setVolume(v, v);

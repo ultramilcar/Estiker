@@ -55,7 +55,7 @@ final class Banda extends View {
 
     @Override
     protected void onMeasure(int w, int h) {
-        setMeasuredDimension(MeasureSpec.getSize(w), Ui.dp(getContext(), 60));
+        setMeasuredDimension(MeasureSpec.getSize(w), Ui.dp(getContext(), 50));
     }
 
     @Override
@@ -65,7 +65,7 @@ final class Banda extends View {
         Path k = new Path();
         k.addRoundRect(margen, 0, an - margen, al, r, r, Path.Direction.CW);
         c.clipPath(k);
-        c.drawColor(0xFF1E1E1E);
+        c.drawColor(Ui.TARJETA);
         float w = (an - 2 * margen) / vistas.length;
         for (int i = 0; i < vistas.length; i++) {
             if (vistas[i] == null) continue;
@@ -77,7 +77,7 @@ final class Banda extends View {
                     new RectF(margen + i * w, 0, margen + (i + 1) * w + 1, al), p);
         }
         p.setStyle(Paint.Style.FILL);
-        p.setColor(0xB0181818);
+        p.setColor(0xB80F1118);
         float a = aX(ini), b = aX(fin);
         c.drawRect(margen, 0, a, al, p);
         c.drawRect(b, 0, an - margen, al, p);
@@ -88,12 +88,12 @@ final class Banda extends View {
             float x = aX(cabezal);
             c.drawRect(x - g / 3, g, x + g / 3, al - g, p);
         }
-        p.setColor(0xFFFFFFFF);
+        p.setColor(Ui.AZUL);
         c.drawRect(a, 0, b, g, p);
         c.drawRect(a, al - g, b, al, p);
         c.drawRoundRect(a - asa, 0, a, al, r / 1.6f, r / 1.6f, p);
         c.drawRoundRect(b, 0, b + asa, al, r / 1.6f, r / 1.6f, p);
-        p.setColor(Ui.VERDE);
+        p.setColor(0xFFFFFFFF);
         float m = al * 0.28f;
         c.drawRoundRect(a - asa / 2 - g / 2, m, a - asa / 2 + g / 2, al - m, g, g, p);
         c.drawRoundRect(b + asa / 2 - g / 2, m, b + asa / 2 + g / 2, al - m, g, g, p);

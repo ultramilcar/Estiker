@@ -31,6 +31,6 @@ no debe cambiar nunca: de él sale la firma que permite instalar una versión en
 
 [libwebp](https://github.com/webmproject/libwebp) (BSD), [Opus](https://github.com/xiph/opus) (BSD),
 [ncnn](https://github.com/Tencent/ncnn) (BSD), modelo [U²-Netp](https://github.com/xuebinqin/U-2-Net) (Apache 2.0) y
-las letras Jost, Anton, Bangers y Pacifico (SIL OFL) y Permanent Marker (Apache 2.0).
+las letras Manrope, Jost, Anton, Bangers y Pacifico (SIL OFL) y Permanent Marker (Apache 2.0).
 
 Estiker es un proyecto independiente, sin relación con WhatsApp ni con Meta.
