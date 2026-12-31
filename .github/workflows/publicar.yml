@@ -1,0 +1,80 @@
+name: Publicar Estiker
+
+on:
+  push:
+    branches: [main]
+    paths: [version.properties, app/**, construir.sh, herramientas/**, .github/workflows/publicar.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  construir:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Versión
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . <(grep -E '^(codigo|version)=' version.properties)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "La versión $version ya está publicada."
+            echo "publicar=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "publicar=si" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Firma
+        if: steps.v.outputs.publicar == 'si'
+        env:
+          FIRMA: ${{ secrets.FIRMA }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q cryptography==50.0.1
+          export KS_PASS=$(openssl rand -hex 24)
+          echo "::add-mask::$KS_PASS"
+          "$RUNNER_TEMP/py/bin/python" herramientas/firma.py "$RUNNER_TEMP/firma.p12"
+          echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+      - name: Herramientas
+        if: steps.v.outputs.publicar == 'si'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" > /dev/null
+          herramientas/terceros.sh "$RUNNER_TEMP/terceros"
+      - name: Construir
+        if: steps.v.outputs.publicar == 'si'
+        run: |
+          export TERCEROS="$RUNNER_TEMP/terceros" KS="$RUNNER_TEMP/firma.p12"
+          ./construir.sh "arm64-v8a armeabi-v7a" "$PWD/salida/Estiker.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --min-sdk-version 28 salida/Estiker.apk
+          python3 - <<'P'
+          import hashlib, json
+          p = dict(l.rstrip("\n").split("=", 1) for l in open("version.properties", encoding="utf-8") if "=" in l)
+          sha = hashlib.sha256(open("salida/Estiker.apk", "rb").read()).hexdigest()
+          json.dump({"codigo": int(p["codigo"]), "version": p["version"], "notas": p.get("notas", ""), "sha256": sha},
+                    open("salida/version.json", "w", encoding="utf-8"), ensure_ascii=False)
+          open("salida/notas.md", "w", encoding="utf-8").write(p.get("notas", "") + "\n")
+          P
+      - name: Publicar
+        if: steps.v.outputs.publicar == 'si'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.v.outputs.version }}" salida/Estiker.apk salida/version.json \
+            --title "Estiker ${{ steps.v.outputs.version }}" --notes-file salida/notas.md --target "$GITHUB_SHA"
+      - name: Limpiar
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firma.p12"
